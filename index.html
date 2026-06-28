@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>六角形 Truchet タイリング アート</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body { background: #111827; }</style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+<h1 class="text-2xl font-bold text-white mb-2">六角形 Truchet タイリング</h1>
+<p class="text-gray-400 text-sm mb-4">六角形グリッドに幾何学的な曲線パターンを生成</p>
+
+<div class="flex gap-4 flex-wrap justify-center items-start">
+  <canvas id="canvas" width="600" height="500" class="rounded-xl border border-gray-700"></canvas>
+
+  <div class="bg-gray-800 rounded-xl p-4 text-white w-52">
+    <h2 class="font-bold mb-3">コントロール</h2>
+
+    <div class="mb-3">
+      <label class="text-xs text-gray-300 block mb-1">六角形サイズ: <span id="sizeVal">35</span></label>
+      <input type="range" id="hexSize" min="20" max="70" value="35" class="w-full" aria-label="六角形サイズ">
+    </div>
+
+    <div class="mb-3">
+      <label class="text-xs text-gray-300 block mb-1">線の太さ: <span id="widthVal">3</span></label>
+      <input type="range" id="lineWidth" min="1" max="10" value="3" class="w-full" aria-label="線の太さ">
+    </div>
+
+    <div class="mb-3">
+      <label class="text-xs text-gray-300 block mb-1">カラーテーマ</label>
+      <select id="theme" class="w-full bg-gray-700 rounded px-2 py-1 text-sm" aria-label="カラーテーマ">
+        <option value="mono">モノクロ</option>
+        <option value="blue">ブルー系</option>
+        <option value="multi" selected>マルチカラー</option>
+        <option value="dark">ダーク</option>
+        <option value="gold">ゴールド</option>
+      </select>
+    </div>
+
+    <button onclick="shuffle()" class="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded font-bold mb-2 transition" aria-label="パターンをシャッフル">Shuffle</button>
+    <button onclick="saveImg()" class="w-full py-2 bg-green-700 hover:bg-green-600 rounded text-sm mb-2 transition" aria-label="PNG保存">PNG 保存</button>
+    <button onclick="generate()" class="w-full py-2 bg-gray-600 hover:bg-gray-500 rounded text-sm transition" aria-label="再生成">再生成</button>
+
+    <div class="mt-3 text-xs text-gray-400">
+      <p>六角形数: <span id="hexCount">0</span></p>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = 600, H = 500;
+
+const THEMES = {
+  mono: { bg: '#ffffff', colors: ['#222222'] },
+  blue: { bg: '#001a33', colors: ['#00aaff','#0066cc','#66ccff','#003380'] },
+  multi: { bg: '#0f0f1a', colors: ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#ff6bd6','#a29bfe'] },
+  dark: { bg: '#0a0a0a', colors: ['#333333','#444444','#555555'] },
+  gold: { bg: '#1a1200', colors: ['#ffd700','#ffaa00','#ff8800','#cc6600'] }
+};
+
+let hexData = [];
+
+function getColors() {
+  const theme = THEMES[document.getElementById('theme').value];
+  return theme;
+}
+
+function hexCorners(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = Math.PI / 180 * (60 * i - 30);
+    pts.push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)]);
+  }
+  return pts;
+}
+
+function drawTruchetHex(cx, cy, r, pattern, color1, color2) {
+  const pts = hexCorners(cx, cy, r);
+  // Pattern 0 or 1: draw arcs connecting alternating edge midpoints
+  const mids = pts.map((p, i) => {
+    const next = pts[(i+1) % 6];
+    return [(p[0]+next[0])/2, (p[1]+next[1])/2];
+  });
+
+  ctx.lineWidth = parseFloat(document.getElementById('lineWidth').value);
+  ctx.lineCap = 'round';
+
+  if (pattern === 0) {
+    // Connect mids 0-1, 2-3, 4-5 via arcs through center area
+    [[0,1],[2,3],[4,5]].forEach(([a,b], i) => {
+      const ma = mids[a], mb = mids[b];
+      const mx = (ma[0]+mb[0])/2, my = (ma[1]+mb[1])/2;
+      const cpx = cx + (mx-cx)*0.5, cpy = cy + (my-cy)*0.5;
+      ctx.beginPath();
+      ctx.moveTo(ma[0], ma[1]);
+      ctx.quadraticCurveTo(cpx, cpy, mb[0], mb[1]);
+      ctx.strokeStyle = color1;
+      ctx.stroke();
+    });
+  } else {
+    // Connect mids 1-2, 3-4, 5-0
+    [[1,2],[3,4],[5,0]].forEach(([a,b]) => {
+      const ma = mids[a], mb = mids[b];
+      const mx = (ma[0]+mb[0])/2, my = (ma[1]+mb[1])/2;
+      const cpx = cx + (mx-cx)*0.5, cpy = cy + (my-cy)*0.5;
+      ctx.beginPath();
+      ctx.moveTo(ma[0], ma[1]);
+      ctx.quadraticCurveTo(cpx, cpy, mb[0], mb[1]);
+      ctx.strokeStyle = color2;
+      ctx.stroke();
+    });
+  }
+}
+
+function generate() {
+  const r = parseInt(document.getElementById('hexSize').value);
+  const { bg, colors } = getColors();
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  hexData = [];
+  const dx = r * Math.sqrt(3);
+  const dy = r * 1.5;
+  let count = 0;
+
+  for (let row = -1; row * dy < H + r; row++) {
+    const offset = row % 2 === 0 ? 0 : dx / 2;
+    for (let col = -1; col * dx + offset < W + r; col++) {
+      const cx = col * dx + offset + r;
+      const cy = row * dy + r;
+      if (cx < -r || cx > W + r || cy < -r || cy > H + r) continue;
+      const pat = Math.random() < 0.5 ? 0 : 1;
+      const c1 = colors[Math.floor(Math.random() * colors.length)];
+      const c2 = colors[Math.floor(Math.random() * colors.length)];
+      hexData.push({ cx, cy, r, pat, c1, c2 });
+      count++;
+    }
+  }
+
+  hexData.forEach(h => drawTruchetHex(h.cx, h.cy, h.r, h.pat, h.c1, h.c2));
+  document.getElementById('hexCount').textContent = count;
+}
+
+function shuffle() {
+  const { bg, colors } = getColors();
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  hexData.forEach(h => {
+    h.pat = Math.random() < 0.5 ? 0 : 1;
+    h.c1 = colors[Math.floor(Math.random() * colors.length)];
+    h.c2 = colors[Math.floor(Math.random() * colors.length)];
+    drawTruchetHex(h.cx, h.cy, h.r, h.pat, h.c1, h.c2);
+  });
+}
+
+function saveImg() {
+  const a = document.createElement('a');
+  a.download = 'truchet-' + Date.now() + '.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+document.getElementById('hexSize').addEventListener('input', function() {
+  document.getElementById('sizeVal').textContent = this.value;
+  generate();
+});
+document.getElementById('lineWidth').addEventListener('input', function() {
+  document.getElementById('widthVal').textContent = this.value;
+  const { bg, colors } = getColors();
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  hexData.forEach(h => drawTruchetHex(h.cx, h.cy, h.r, h.pat, h.c1, h.c2));
+});
+document.getElementById('theme').addEventListener('change', () => generate());
+
+generate();
+</script>
+</body>
+</html>
